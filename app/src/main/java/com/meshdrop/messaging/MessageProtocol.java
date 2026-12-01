@@ -21,7 +21,8 @@ public final class MessageProtocol {
         TEXT_MESSAGE,
         MESSAGE_ACK,
         CONNECTION_INFO,
-        PROFILE_AVATAR
+        PROFILE_AVATAR,
+        FILE_CONTROL
     }
 
     @NonNull

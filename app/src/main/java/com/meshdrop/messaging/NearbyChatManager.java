@@ -23,6 +23,11 @@ import com.meshdrop.data.model.PeerTreeNode;
 import com.meshdrop.discovery.NearbyDiscoveryManager;
 import com.meshdrop.database.repository.ChatRepository;
 import com.meshdrop.database.repository.ChatRepositoryImpl;
+import com.meshdrop.filetransfer.FileTransferManager;
+import com.meshdrop.filetransfer.FileTransferProtocol;
+import com.meshdrop.filetransfer.FileTransferCallback;
+import com.meshdrop.data.model.FileTransfer;
+import android.net.Uri;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -48,6 +53,7 @@ public final class NearbyChatManager {
     private final PeerIdentityManager peerIdentityManager;
     private final ChatRepository repository;
     private final PendingMessageManager pendingMessageManager;
+    private final FileTransferManager fileTransferManager;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArraySet<MessagingCallback> callbacks = new CopyOnWriteArraySet<>();
     private final Map<String, ConnectionInfo> pendingRequests = new ConcurrentHashMap<>();
@@ -74,6 +80,7 @@ public final class NearbyChatManager {
         peerIdentityManager = new PeerIdentityManager(appContext);
         repository = ChatRepositoryImpl.getInstance(appContext);
         pendingMessageManager = new PendingMessageManager(repository);
+        fileTransferManager = new FileTransferManager(appContext, connectionsClient, endpointsByPeerId);
     }
 
     @NonNull
@@ -226,6 +233,33 @@ public final class NearbyChatManager {
                         callback.onError(error);
                     }
                 });
+    }
+
+    public void startFileTransfer(@NonNull String peerUserId,
+                                  @NonNull Uri sourceUri,
+                                  @Nullable String displayNameHint) {
+        fileTransferManager.startOutgoing(peerIdentityManager.getLocalIdentity().userId,
+                peerUserId, sourceUri, displayNameHint);
+    }
+
+    public void acceptIncomingFile(@NonNull String transferId) {
+        fileTransferManager.acceptIncoming(transferId);
+    }
+
+    public void rejectIncomingFile(@NonNull String transferId) {
+        fileTransferManager.rejectIncoming(transferId);
+    }
+
+    public void cancelFileTransfer(@NonNull String transferId) {
+        fileTransferManager.cancel(transferId);
+    }
+
+    public void addFileTransferCallback(@NonNull FileTransferCallback callback) {
+        fileTransferManager.addCallback(callback);
+    }
+
+    public void removeFileTransferCallback(@NonNull FileTransferCallback callback) {
+        fileTransferManager.removeCallback(callback);
     }
 
     public void retryPendingForPeer(@NonNull String peerUserId) {
@@ -479,13 +513,24 @@ public final class NearbyChatManager {
     private final PayloadCallback payloadCallback = new PayloadCallback() {
         @Override
         public void onPayloadReceived(@NonNull String endpointId, @NonNull Payload payload) {
+            if (payload.getType() == Payload.Type.FILE) {
+                fileTransferManager.onPayloadReceived(endpointId, payload);
+                return;
+            }
             if (payload.getType() != Payload.Type.BYTES || payload.asBytes() == null) return;
             final MessageEnvelope envelope;
             try {
                 envelope = MessageProtocol.decode(payload.asBytes());
-            } catch (IllegalArgumentException error) {
-                Log.w(TAG, "Rejected malformed message packet", error);
-                notifyError("Received an invalid message packet.", error);
+            } catch (IllegalArgumentException messageError) {
+                try {
+                    FileTransferProtocol.DecodedControl control =
+                            FileTransferProtocol.decodeControl(payload.asBytes());
+                    fileTransferManager.receiveControl(endpointId, control,
+                            peerIdentityManager.getLocalIdentity().userId);
+                } catch (IllegalArgumentException fileError) {
+                    Log.w(TAG, "Rejected malformed control packet", fileError);
+                    notifyError("Received an invalid message or file-control packet.", fileError);
+                }
                 return;
             }
             if (!connectedEndpoints.contains(endpointId)) return;
@@ -494,6 +539,17 @@ public final class NearbyChatManager {
                 receiveIdentity(endpointId, envelope);
             } else if (envelope.packetType == MessageProtocol.PacketType.PROFILE_AVATAR) {
                 receivePeerAvatar(endpointId, envelope);
+            } else if (envelope.packetType == MessageProtocol.PacketType.FILE_CONTROL) {
+                try {
+                    FileTransferProtocol.DecodedControl control =
+                            FileTransferProtocol.decodeControl(
+                                    envelope.payload.getBytes(StandardCharsets.UTF_8));
+                    fileTransferManager.receiveControl(endpointId, control,
+                            peerIdentityManager.getLocalIdentity().userId);
+                } catch (IllegalArgumentException error) {
+                    Log.w(TAG, "Rejected malformed file control payload", error);
+                    notifyError("Received an invalid file transfer control packet.", error);
+                }
             } else {
                 PeerIdentity peer = identitiesByEndpoint.get(endpointId);
                 if (peer == null || !peer.userId.equals(envelope.senderUserId)
@@ -512,6 +568,7 @@ public final class NearbyChatManager {
         @Override
         public void onPayloadTransferUpdate(@NonNull String endpointId,
                                             @NonNull PayloadTransferUpdate update) {
+            fileTransferManager.onPayloadTransferUpdate(endpointId, update);
         }
     };
 

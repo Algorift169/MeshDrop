@@ -31,6 +31,7 @@ public final class DiscoveryPermissionManager {
         } else {
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
                 permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+                permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     && Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) {

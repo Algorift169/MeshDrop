@@ -1,6 +1,9 @@
 package com.meshdrop.ui.activity;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.inputmethod.EditorInfo;
@@ -12,6 +15,8 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -27,6 +32,12 @@ import com.meshdrop.messaging.PeerAvatarStore;
 import com.meshdrop.messaging.MessagingCallback;
 import com.meshdrop.messaging.NearbyChatManager;
 import com.meshdrop.ui.adapter.MessageAdapter;
+import com.meshdrop.ui.adapter.FileTransferAdapter;
+import com.meshdrop.data.model.FileTransfer;
+import com.meshdrop.filetransfer.FileStorageManager;
+import com.meshdrop.filetransfer.FileTransferCallback;
+import com.meshdrop.database.repository.FileTransferRepository;
+import com.meshdrop.database.repository.FileTransferRepositoryImpl;
 
 import java.util.List;
 
@@ -44,6 +55,12 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
     private TextView connectionStatus;
     private TextView peerAvatar;
     private ImageView peerAvatarPhoto;
+    private Uri selectedFileUri;
+    private FileStorageManager.FileInfo selectedFileInfo;
+    private FileTransferAdapter fileTransferAdapter;
+    private FileTransferRepository fileTransferRepository;
+    private final ActivityResultLauncher<String[]> filePicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onFileSelected);
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -61,6 +78,7 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         setContentView(R.layout.activity_chat);
         chatManager = NearbyChatManager.getInstance(getApplicationContext());
         repository = ChatRepositoryImpl.getInstance(getApplicationContext());
+        fileTransferRepository = FileTransferRepositoryImpl.getInstance(getApplicationContext());
 
         TextView peerName = findViewById(R.id.chat_peer_name);
         connectionStatus = findViewById(R.id.chat_connection_status);
@@ -84,6 +102,46 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         ImageButton back = findViewById(R.id.chat_back);
         back.setOnClickListener(view -> finish());
         findViewById(R.id.chat_send_button).setOnClickListener(view -> sendMessage());
+        findViewById(R.id.chat_attach_button).setOnClickListener(view -> {
+            if (!chatManager.isConnected(peerUserId)) {
+                Toast.makeText(this, R.string.file_transfer_no_active_peer,
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            filePicker.launch(new String[] {"*/*"});
+        });
+        findViewById(R.id.selected_file_cancel).setOnClickListener(view -> clearFilePreview());
+        findViewById(R.id.selected_file_send).setOnClickListener(view -> confirmFileSend());
+
+        RecyclerView transferList = findViewById(R.id.file_transfer_list);
+        transferList.setLayoutManager(new LinearLayoutManager(this));
+        fileTransferAdapter = new FileTransferAdapter(new FileTransferAdapter.Actions() {
+            @Override
+            public void accept(@NonNull FileTransfer transfer) {
+                chatManager.acceptIncomingFile(transfer.transferId);
+            }
+
+            @Override
+            public void reject(@NonNull FileTransfer transfer) {
+                chatManager.rejectIncomingFile(transfer.transferId);
+            }
+
+            @Override
+            public void cancel(@NonNull FileTransfer transfer) {
+                chatManager.cancelFileTransfer(transfer.transferId);
+            }
+
+            @Override
+            public void retry(@NonNull FileTransfer transfer) {
+                if (selectedFileUri != null) {
+                    confirmFileSend();
+                } else {
+                    Toast.makeText(ChatActivity.this, R.string.file_transfer_failed,
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        transferList.setAdapter(fileTransferAdapter);
         messageInput.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
@@ -104,6 +162,7 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
             return false;
         });
         loadHistory();
+        loadFileTransfers();
     }
 
     @Override
@@ -111,6 +170,7 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         super.onStart();
         if (chatManager == null || peerUserId == null) return;
         chatManager.addCallback(this);
+        chatManager.addFileTransferCallback(fileTransferCallback);
         chatManager.setActiveConversation(peerUserId);
         ChatNotifications.cancel(this, peerUserId);
         repository.markConversationRead(peerUserId, new ChatRepository.Callback<Void>() {
@@ -133,9 +193,107 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         if (chatManager != null) {
             chatManager.clearActiveConversation(peerUserId);
             chatManager.removeCallback(this);
+            chatManager.removeFileTransferCallback(fileTransferCallback);
         }
         super.onStop();
     }
+
+    private void onFileSelected(@Nullable Uri uri) {
+        if (uri == null) return;
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException | UnsupportedOperationException ignored) {}
+        try {
+            selectedFileUri = uri;
+            selectedFileInfo = new FileStorageManager(getApplicationContext()).inspect(uri);
+            findViewById(R.id.file_selection_preview).setVisibility(View.VISIBLE);
+            ((TextView) findViewById(R.id.selected_file_name)).setText(selectedFileInfo.displayName);
+            ((TextView) findViewById(R.id.selected_file_size)).setText(
+                    android.text.format.Formatter.formatShortFileSize(this, selectedFileInfo.size)
+                            + " • " + selectedFileInfo.mimeType);
+        } catch (RuntimeException error) {
+            clearFilePreview();
+            Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void clearFilePreview() {
+        selectedFileUri = null;
+        selectedFileInfo = null;
+        findViewById(R.id.file_selection_preview).setVisibility(View.GONE);
+    }
+
+    private void confirmFileSend() {
+        if (selectedFileUri == null || selectedFileInfo == null) return;
+        if (!chatManager.isConnected(peerUserId)) {
+            Toast.makeText(this, R.string.file_transfer_no_active_peer,
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Uri sendUri = selectedFileUri;
+        String displayNameHint = selectedFileInfo == null
+                ? null : selectedFileInfo.displayName;
+        clearFilePreview();
+        chatManager.startFileTransfer(peerUserId, sendUri, displayNameHint);
+    }
+
+    private void loadFileTransfers() {
+        fileTransferRepository.getForConversation(peerUserId,
+                new FileTransferRepository.Callback<List<FileTransfer>>() {
+                    @Override
+                    public void onSuccess(List<FileTransfer> transfers) {
+                        if (isFinishing() || isDestroyed()) return;
+                        for (FileTransfer transfer : transfers) {
+                            fileTransferAdapter.addOrUpdate(transfer);
+                        }
+                        findViewById(R.id.file_transfer_list).setVisibility(
+                                transfers.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+
+                    @Override
+                    public void onError(@NonNull Exception error) {
+                        Toast.makeText(ChatActivity.this, R.string.chat_storage_error,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+
+    private final FileTransferCallback fileTransferCallback = new FileTransferCallback() {
+        @Override
+        public void onIncomingOffer(@NonNull FileTransfer transfer) {
+            if (peerUserId.equals(transfer.conversationId)) {
+                fileTransferAdapter.addOrUpdate(transfer);
+                findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+            }
+        }
+
+        @Override
+        public void onTransferUpdated(@NonNull FileTransfer transfer) {
+            if (peerUserId.equals(transfer.conversationId)) {
+                fileTransferAdapter.addOrUpdate(transfer);
+                findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+            }
+        }
+
+        @Override
+        public void onTransferCompleted(@NonNull FileTransfer transfer) {
+            if (peerUserId.equals(transfer.conversationId)) {
+                fileTransferAdapter.addOrUpdate(transfer);
+                findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+                if (!transfer.outgoing) {
+                    Toast.makeText(ChatActivity.this, R.string.file_saved_to_downloads,
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+
+        @Override
+        public void onTransferFailed(@NonNull String transferId,
+                                     @NonNull String reason) {
+            Toast.makeText(ChatActivity.this, reason, Toast.LENGTH_LONG).show();
+        }
+    };
 
     private void sendMessage() {
         String body = messageInput.getText().toString().trim();

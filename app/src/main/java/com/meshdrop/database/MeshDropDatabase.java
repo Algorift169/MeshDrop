@@ -14,10 +14,11 @@ import java.util.UUID;
 
 public final class MeshDropDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "meshdrop_chats.db";
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 4;
 
     public static final String TABLE_CONVERSATIONS = "conversations";
     public static final String TABLE_MESSAGES = "messages";
+    public static final String TABLE_FILE_TRANSFERS = "file_transfers";
     public static final String COLUMN_PEER_ID = "peer_id";
     public static final String COLUMN_PEER_NAME = "peer_name";
     public static final String COLUMN_UPDATED_AT = "updated_at";
@@ -37,6 +38,19 @@ public final class MeshDropDatabase extends SQLiteOpenHelper {
     public static final String COLUMN_DELIVERY_STATUS = "delivery_status";
     public static final String COLUMN_MESSAGE_TYPE = "message_type";
     public static final String COLUMN_IS_READ = "is_read";
+    public static final String COLUMN_FILE_TRANSFER_ID = "transfer_id";
+    public static final String COLUMN_FILE_CONVERSATION_ID = "conversation_id";
+    public static final String COLUMN_FILE_SENDER_ID = "sender_peer_id";
+    public static final String COLUMN_FILE_RECEIVER_ID = "receiver_peer_id";
+    public static final String COLUMN_FILE_NAME = "file_name";
+    public static final String COLUMN_FILE_MIME_TYPE = "mime_type";
+    public static final String COLUMN_FILE_SIZE = "file_size";
+    public static final String COLUMN_FILE_TRANSFER_BYTES = "transferred_bytes";
+    public static final String COLUMN_FILE_TIMESTAMP = "timestamp";
+    public static final String COLUMN_FILE_TRANSFER_STATUS = "status";
+    public static final String COLUMN_FILE_OUTGOING = "outgoing";
+    public static final String COLUMN_FILE_LOCAL_URI = "local_uri";
+    public static final String COLUMN_FILE_PAYLOAD_ID = "payload_id";
 
     private static volatile MeshDropDatabase instance;
 
@@ -94,6 +108,7 @@ public final class MeshDropDatabase extends SQLiteOpenHelper {
                 + "(" + COLUMN_PEER_ID + ") ON DELETE CASCADE)");
         database.execSQL("CREATE INDEX messages_peer_created_at ON " + TABLE_MESSAGES
                 + "(" + COLUMN_PEER_ID + ", " + COLUMN_CREATED_AT + ", " + COLUMN_MESSAGE_ID + ")");
+        createFileTransferTable(database);
     }
 
     @Override
@@ -105,6 +120,31 @@ public final class MeshDropDatabase extends SQLiteOpenHelper {
             database.execSQL("ALTER TABLE " + TABLE_MESSAGES + " ADD COLUMN "
                     + COLUMN_IS_READ + " INTEGER NOT NULL DEFAULT 1");
         }
+        if (oldVersion < 4) {
+            createFileTransferTable(database);
+        }
+        }
+
+        private void createFileTransferTable(@NonNull SQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_FILE_TRANSFERS + " ("
+                    + COLUMN_FILE_TRANSFER_ID + " TEXT PRIMARY KEY NOT NULL, "
+                    + COLUMN_FILE_CONVERSATION_ID + " TEXT NOT NULL, "
+                    + COLUMN_FILE_SENDER_ID + " TEXT NOT NULL, "
+                    + COLUMN_FILE_RECEIVER_ID + " TEXT NOT NULL, "
+                    + COLUMN_FILE_NAME + " TEXT NOT NULL, "
+                    + COLUMN_FILE_MIME_TYPE + " TEXT NOT NULL, "
+                    + COLUMN_FILE_SIZE + " INTEGER NOT NULL, "
+                    + COLUMN_FILE_TRANSFER_BYTES + " INTEGER NOT NULL DEFAULT 0, "
+                    + COLUMN_FILE_TIMESTAMP + " INTEGER NOT NULL, "
+                    + COLUMN_FILE_TRANSFER_STATUS + " TEXT NOT NULL, "
+                    + COLUMN_FILE_OUTGOING + " INTEGER NOT NULL, "
+                    + COLUMN_FILE_LOCAL_URI + " TEXT, "
+                    + COLUMN_FILE_PAYLOAD_ID + " TEXT, "
+                    + "FOREIGN KEY(" + COLUMN_FILE_CONVERSATION_ID + ") REFERENCES "
+                    + TABLE_CONVERSATIONS + "(" + COLUMN_PEER_ID + ") ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS file_transfers_conversation ON "
+                    + TABLE_FILE_TRANSFERS + "(" + COLUMN_FILE_CONVERSATION_ID + ", "
+                    + COLUMN_FILE_TIMESTAMP + ")");
         }
 
         private void migrateToVersionTwo(@NonNull SQLiteDatabase database) {
