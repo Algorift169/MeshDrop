@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -18,6 +19,9 @@ import androidx.annotation.Nullable;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -34,6 +38,7 @@ import com.meshdrop.messaging.NearbyChatManager;
 import com.meshdrop.ui.adapter.MessageAdapter;
 import com.meshdrop.ui.adapter.FileTransferAdapter;
 import com.meshdrop.data.model.FileTransfer;
+import com.meshdrop.data.model.FileTransferStatus;
 import com.meshdrop.filetransfer.FileStorageManager;
 import com.meshdrop.filetransfer.FileTransferCallback;
 import com.meshdrop.database.repository.FileTransferRepository;
@@ -76,6 +81,14 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         }
 
         setContentView(R.layout.activity_chat);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        View chatRoot = findViewById(R.id.chat_root);
+        chatRoot.setFitsSystemWindows(true);
+        chatRoot.addOnLayoutChangeListener((view, left, top, right, bottom,
+                                           oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (bottom != oldBottom) scrollToLatest();
+        });
         chatManager = NearbyChatManager.getInstance(getApplicationContext());
         repository = ChatRepositoryImpl.getInstance(getApplicationContext());
         fileTransferRepository = FileTransferRepositoryImpl.getInstance(getApplicationContext());
@@ -172,6 +185,7 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         chatManager.addCallback(this);
         chatManager.addFileTransferCallback(fileTransferCallback);
         chatManager.setActiveConversation(peerUserId);
+        updatePeerAvatar();
         ChatNotifications.cancel(this, peerUserId);
         repository.markConversationRead(peerUserId, new ChatRepository.Callback<Void>() {
             @Override
@@ -244,11 +258,15 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
                     @Override
                     public void onSuccess(List<FileTransfer> transfers) {
                         if (isFinishing() || isDestroyed()) return;
+                        boolean hasActiveTransfer = false;
                         for (FileTransfer transfer : transfers) {
-                            fileTransferAdapter.addOrUpdate(transfer);
+                            if (isActiveTransfer(transfer)) {
+                                fileTransferAdapter.addOrUpdate(transfer);
+                                hasActiveTransfer = true;
+                            }
                         }
                         findViewById(R.id.file_transfer_list).setVisibility(
-                                transfers.isEmpty() ? View.GONE : View.VISIBLE);
+                                hasActiveTransfer ? View.VISIBLE : View.GONE);
                     }
 
                     @Override
@@ -271,16 +289,23 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         @Override
         public void onTransferUpdated(@NonNull FileTransfer transfer) {
             if (peerUserId.equals(transfer.conversationId)) {
-                fileTransferAdapter.addOrUpdate(transfer);
-                findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+                if (isActiveTransfer(transfer)) {
+                    fileTransferAdapter.addOrUpdate(transfer);
+                    findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+                } else {
+                    boolean remaining = fileTransferAdapter.remove(transfer.transferId);
+                    findViewById(R.id.file_transfer_list).setVisibility(
+                            remaining ? View.VISIBLE : View.GONE);
+                }
             }
         }
 
         @Override
         public void onTransferCompleted(@NonNull FileTransfer transfer) {
             if (peerUserId.equals(transfer.conversationId)) {
-                fileTransferAdapter.addOrUpdate(transfer);
-                findViewById(R.id.file_transfer_list).setVisibility(View.VISIBLE);
+                boolean remaining = fileTransferAdapter.remove(transfer.transferId);
+                findViewById(R.id.file_transfer_list).setVisibility(
+                        remaining ? View.VISIBLE : View.GONE);
                 if (!transfer.outgoing) {
                     Toast.makeText(ChatActivity.this, R.string.file_saved_to_downloads,
                             Toast.LENGTH_LONG).show();
@@ -294,6 +319,15 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
             Toast.makeText(ChatActivity.this, reason, Toast.LENGTH_LONG).show();
         }
     };
+
+    private boolean isActiveTransfer(@NonNull FileTransfer transfer) {
+        return transfer.status == com.meshdrop.data.model.FileTransferStatus.OFFERED
+                || transfer.status == com.meshdrop.data.model.FileTransferStatus.WAITING_FOR_ACCEPTANCE
+                || transfer.status == com.meshdrop.data.model.FileTransferStatus.ACCEPTED
+                || transfer.status == com.meshdrop.data.model.FileTransferStatus.QUEUED
+                || transfer.status == com.meshdrop.data.model.FileTransferStatus.IN_PROGRESS
+                || transfer.status == com.meshdrop.data.model.FileTransferStatus.FAILED;
+    }
 
     private void sendMessage() {
         String body = messageInput.getText().toString().trim();

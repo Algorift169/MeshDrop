@@ -451,6 +451,11 @@ public final class NearbyDiscoveryManager {
                                                @NonNull String peerUserId,
                                                @NonNull String peerName,
                                                @NonNull List<PeerTreeNode> peers) {
+        DiscoveredDevice existing = devices.get(endpointId);
+        if (existing != null && !existing.getDeviceName().equals(peerName)) {
+            devices.put(endpointId, new DiscoveredDevice(endpointId, peerName));
+            notifyDeviceRegistryChanged();
+        }
         boolean changed = peerTopology.updateFromNeighborTree(
                 endpointId, peerUserId, peerName, peers);
         if (changed) {

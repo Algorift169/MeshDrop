@@ -102,6 +102,21 @@ public final class FileTransferAdapter
         submitList(values);
     }
 
+    public boolean remove(@NonNull String transferId) {
+        List<FileTransfer> values = new ArrayList<>(getCurrentList());
+        boolean removed = false;
+        for (int index = values.size() - 1; index >= 0; index--) {
+            if (values.get(index).transferId.equals(transferId)) {
+                values.remove(index);
+                removed = true;
+            }
+        }
+        if (removed) {
+            submitList(values);
+        }
+        return !values.isEmpty();
+    }
+
     @NonNull
     private String statusText(@NonNull View view, @NonNull FileTransfer transfer) {
         String size = android.text.format.Formatter.formatShortFileSize(

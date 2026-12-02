@@ -59,7 +59,7 @@ public final class PeerAvatarStore {
             Bitmap current = scaleToMaximum(decoded, MAX_DIMENSION);
             if (current != decoded) decoded.recycle();
             int quality = 72;
-            while (current.getWidth() >= 48 && current.getHeight() >= 48) {
+            while (current.getWidth() >= 32 && current.getHeight() >= 32) {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 current.compress(Bitmap.CompressFormat.JPEG, quality, output);
                 byte[] bytes = output.toByteArray();
@@ -70,9 +70,13 @@ public final class PeerAvatarStore {
                 if (quality > 48) {
                     quality -= 12;
                 } else {
+                    int nextWidth = Math.max(32, current.getWidth() * 3 / 4);
+                    int nextHeight = Math.max(32, current.getHeight() * 3 / 4);
+                    if (nextWidth == current.getWidth() && nextHeight == current.getHeight()) {
+                        break;
+                    }
                     Bitmap smaller = Bitmap.createScaledBitmap(current,
-                            Math.max(48, current.getWidth() * 3 / 4),
-                            Math.max(48, current.getHeight() * 3 / 4), true);
+                            nextWidth, nextHeight, true);
                     if (smaller != current) current.recycle();
                     current = smaller;
                     quality = 60;

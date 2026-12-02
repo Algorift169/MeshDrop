@@ -130,6 +130,19 @@ public class MeshFragment extends Fragment implements SettingsManager.Listener {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden && isAdded() && discoveryManager != null && refreshRadar != null) {
+            refreshRadar.setLocalDeviceName(discoveryManager.getAdvertisingName());
+            refreshRadar.setLocalPeerId(discoveryManager.getLocalPeerId());
+            updateDevices(discoveryManager.getDiscoveredDevices());
+            currentPeers = new ArrayList<>(discoveryManager.getPeerTree());
+            refreshRadar.setPeerTreeNodes(currentPeers);
+            updatePeerCount();
+        }
+    }
+
+    @Override
     public void onSettingChanged(@NonNull String key) {
         applyRadarSettings();
     }
