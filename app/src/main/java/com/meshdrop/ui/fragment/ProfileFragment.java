@@ -468,8 +468,7 @@ public class ProfileFragment extends Fragment {
                         String updatedValue = input.getText().toString().trim();
                         preferences.edit().putString(preferenceKey, updatedValue).apply();
                         valueView.setText(displayValue(updatedValue));
-                        if (KEY_NAME.equals(preferenceKey)
-                                && getActivity() instanceof MainActivity) {
+                        if (getActivity() instanceof MainActivity) {
                             ((MainActivity) getActivity()).onLocalProfileNameChanged();
                         }
                     })

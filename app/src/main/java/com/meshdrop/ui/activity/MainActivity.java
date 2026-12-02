@@ -32,6 +32,8 @@ import com.meshdrop.R;
 import com.meshdrop.data.model.Conversation;
 import com.meshdrop.data.model.Message;
 import com.meshdrop.data.model.PeerIdentity;
+import com.meshdrop.messaging.PeerProfileStore;
+import com.meshdrop.data.model.PeerProfile;
 import com.meshdrop.database.repository.ChatRepository;
 import com.meshdrop.database.repository.ChatRepositoryImpl;
 import com.meshdrop.ui.fragment.ChatFragment;
@@ -237,6 +239,16 @@ public class MainActivity extends AppCompatActivity implements MessagingCallback
     public void onLocalProfileNameChanged() {
         discoveryManager.onLocalProfileChanged();
         chatManager.onLocalProfileChanged();
+    }
+
+    public void openPeerProfile(@NonNull String peerUserId,
+                               @NonNull String username) {
+        PeerProfile profile = PeerProfileStore.get(this, peerUserId);
+        Intent intent = new Intent(this, PeerProfileActivity.class);
+        intent.putExtra(PeerProfileActivity.EXTRA_PEER_USER_ID, peerUserId);
+        intent.putExtra(PeerProfileActivity.EXTRA_PEER_USERNAME,
+                profile == null ? username : profile.username);
+        startActivity(intent);
     }
 
     public void connectToDiscoveredEndpoint(@NonNull String endpointId) {

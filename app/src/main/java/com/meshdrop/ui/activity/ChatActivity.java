@@ -98,6 +98,8 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         peerAvatar = findViewById(R.id.chat_peer_avatar);
         peerAvatarPhoto = findViewById(R.id.chat_peer_avatar_photo);
         peerName.setText(peerUsername);
+        findViewById(R.id.chat_peer_avatar_container).setOnClickListener(view ->
+                openPeerProfile());
         peerAvatar.setText(initialFor(peerUsername));
         updatePeerAvatar();
         connectionStatus.setText(chatManager.isConnected(peerUserId)
@@ -399,6 +401,13 @@ public final class ChatActivity extends AppCompatActivity implements MessagingCa
         ((TextView) findViewById(R.id.chat_peer_name)).setText(peerUsername);
         peerAvatar.setText(initialFor(peerUsername));
         updatePeerAvatar();
+    }
+
+    private void openPeerProfile() {
+        Intent intent = new Intent(this, PeerProfileActivity.class);
+        intent.putExtra(PeerProfileActivity.EXTRA_PEER_USER_ID, peerUserId);
+        intent.putExtra(PeerProfileActivity.EXTRA_PEER_USERNAME, peerUsername);
+        startActivity(intent);
     }
 
     private void updatePeerAvatar() {

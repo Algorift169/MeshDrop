@@ -144,6 +144,9 @@
     <string name="edit">Edit</string>
     <string name="save">Save</string>
     <string name="profile_not_set">Not set</string>
+    <string name="peer_profile_title">Peer profile</string>
+    <string name="profile_photo_unavailable">This peer has no profile photo.</string>
+    <string name="close">Close</string>
     <string name="network_section">MESH OVERVIEW</string>
     <string name="distance_label">Distance to nearby devices</string>
     <string name="no_peers_profile">No nearby devices to show yet.</string>

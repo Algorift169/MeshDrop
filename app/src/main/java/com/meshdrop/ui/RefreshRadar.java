@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.view.View;
+import android.view.MotionEvent;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -36,6 +37,10 @@ public final class RefreshRadar extends FrameLayout {
         void onPeerClick(@NonNull PeerTreeNode peer);
     }
 
+    public interface OnPeerLongClickListener {
+        void onPeerLongClick(@NonNull PeerTreeNode peer);
+    }
+
     private final TextView treeText;
     private final TextView localDeviceText;
     private final View localIndicator;
@@ -47,6 +52,8 @@ public final class RefreshRadar extends FrameLayout {
     private boolean animationEnabled = true;
     private ValueAnimator indicatorAnimator;
     private OnPeerClickListener peerClickListener;
+    private OnPeerLongClickListener peerLongClickListener;
+    @Nullable private PeerTreeNode touchedPeer;
 
     public RefreshRadar(@NonNull Context context) {
         this(context, null);
@@ -99,6 +106,18 @@ public final class RefreshRadar extends FrameLayout {
         treeText.setPadding(dp(8), dp(8), dp(8), dp(8));
         treeText.setMovementMethod(LinkMovementMethod.getInstance());
         treeText.setHighlightColor(Color.TRANSPARENT);
+        treeText.setOnTouchListener((view, event) -> {
+            touchedPeer = peerAtPosition((TextView) view, event.getX(), event.getY());
+            return false;
+        });
+        treeText.setOnLongClickListener(view -> {
+            if (touchedPeer != null && touchedPeer.getEndpointId() != null
+                    && peerLongClickListener != null) {
+                peerLongClickListener.onPeerLongClick(touchedPeer);
+                return true;
+            }
+            return false;
+        });
         content.addView(treeText, new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -142,6 +161,10 @@ public final class RefreshRadar extends FrameLayout {
             peerTreeNodes.addAll(nodes);
         }
         renderTree();
+    }
+
+    public void setOnPeerLongClickListener(@Nullable OnPeerLongClickListener listener) {
+        peerLongClickListener = listener;
     }
 
     public void setOnPeerClickListener(@Nullable OnPeerClickListener listener) {
@@ -255,23 +278,43 @@ public final class RefreshRadar extends FrameLayout {
             int nameStart = tree.length();
             tree.append(node.getDeviceName());
             int nameEnd = tree.length();
-            if (node.getEndpointId() != null && peerClickListener != null) {
-                tree.setSpan(new ClickableSpan() {
-                    @Override
-                    public void onClick(@NonNull View widget) {
-                        peerClickListener.onPeerClick(node);
-                    }
-
-                    @Override
-                    public void updateDrawState(@NonNull TextPaint paint) {
-                        paint.setColor(getContext().getColor(R.color.accent));
-                        paint.setUnderlineText(false);
-                    }
-                }, nameStart, nameEnd, SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (node.getEndpointId() != null
+                    && (peerClickListener != null || peerLongClickListener != null)) {
+                tree.setSpan(new PeerNameSpan(node), nameStart, nameEnd,
+                        SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             tree.append('\n');
             appendChildren(tree, children, node.getPeerId(),
                     prefix + (last ? "    " : "│   "), visited);
+        }
+    }
+
+    @Nullable
+    private PeerTreeNode peerAtPosition(@NonNull TextView view, float x, float y) {
+        int offset = view.getOffsetForPosition(x, y);
+        CharSequence text = view.getText();
+        if (!(text instanceof SpannableStringBuilder)) return null;
+        SpannableStringBuilder spannable = (SpannableStringBuilder) text;
+        PeerNameSpan[] spans = spannable.getSpans(offset, offset, PeerNameSpan.class);
+        return spans.length == 0 ? null : spans[0].peer;
+    }
+
+    private final class PeerNameSpan extends ClickableSpan {
+        final PeerTreeNode peer;
+
+        PeerNameSpan(@NonNull PeerTreeNode peer) {
+            this.peer = peer;
+        }
+
+        @Override
+        public void onClick(@NonNull View widget) {
+            if (peerClickListener != null) peerClickListener.onPeerClick(peer);
+        }
+
+        @Override
+        public void updateDrawState(@NonNull TextPaint paint) {
+            paint.setColor(getContext().getColor(R.color.accent));
+            paint.setUnderlineText(false);
         }
     }
 

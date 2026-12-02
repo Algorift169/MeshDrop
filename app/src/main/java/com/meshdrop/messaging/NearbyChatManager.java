@@ -27,6 +27,7 @@ import com.meshdrop.filetransfer.FileTransferManager;
 import com.meshdrop.filetransfer.FileTransferProtocol;
 import com.meshdrop.filetransfer.FileTransferCallback;
 import com.meshdrop.data.model.FileTransfer;
+import com.meshdrop.messaging.PeerProfileStore;
 import android.net.Uri;
 
 import org.json.JSONException;
@@ -355,6 +356,12 @@ public final class NearbyChatManager {
                     : local.username);
             identity.put("displayName", local.publicDisplayName);
             identity.put("anonymous", local.anonymousMode);
+            android.content.SharedPreferences profilePreferences = appContext
+                    .getSharedPreferences("profile", android.content.Context.MODE_PRIVATE);
+            identity.put("bio", local.anonymousMode ? "" :
+                    profilePreferences.getString("bio", ""));
+            identity.put("phone", local.anonymousMode ? "" :
+                    profilePreferences.getString("phone", ""));
             org.json.JSONArray peers = new org.json.JSONArray();
             List<PeerTreeNode> currentPeers = NearbyDiscoveryManager.getInstance(appContext)
                 .getPeerTree();
@@ -588,6 +595,15 @@ public final class NearbyChatManager {
             boolean anonymous = payload.optBoolean("anonymous", false);
             PeerIdentity identity = new PeerIdentity(envelope.senderUserId,
                     username, publicName, anonymous);
+            String bio = payload.optString("bio", "").trim();
+            String phone = payload.optString("phone", "").trim();
+            PeerProfileStore.save(appContext, envelope.senderUserId,
+                    username, bio, phone);
+            dispatch(() -> {
+                for (MessagingCallback callback : callbacks) {
+                    callback.onPeerProfileUpdated(envelope.senderUserId);
+                }
+            });
                 List<PeerTreeNode> peerTree = parsePeerTree(payload);
             PeerIdentity existingIdentity = identitiesByEndpoint.get(endpointId);
             String existingEndpoint = endpointsByPeerId.get(identity.userId);
@@ -603,6 +619,12 @@ public final class NearbyChatManager {
                     && previousIdentity.userId.equals(identity.userId)
                     && previousIdentity.username.equals(identity.username)
                     && previousIdentity.publicDisplayName.equals(identity.publicDisplayName)) {
+                dispatch(() -> {
+                    for (MessagingCallback callback : callbacks) {
+                        callback.onPeerIdentityReceived(endpointId, identity);
+                        callback.onPeerProfileUpdated(identity.userId);
+                    }
+                });
                 if (mergePeerTree(endpointId, identity, peerTree)) {
                     broadcastPeerInformation(endpointId);
                 }

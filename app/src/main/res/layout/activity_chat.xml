@@ -27,6 +27,7 @@
             app:tint="@color/primary_text" />
 
         <FrameLayout
+            android:id="@+id/chat_peer_avatar_container"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:layout_marginStart="6dp"

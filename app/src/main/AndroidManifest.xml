@@ -42,6 +42,13 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".ui.activity.PeerProfileActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.activity.FullScreenProfilePhotoActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+        <activity
             android:name=".ui.activity.ChatActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize|stateHidden" />

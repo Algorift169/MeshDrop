@@ -113,6 +113,12 @@ public class MeshFragment extends Fragment implements SettingsManager.Listener {
                         ((MainActivity) getActivity()).connectToDiscoveredEndpoint(peer.getEndpointId());
                     }
                 });
+                refreshRadar.setOnPeerLongClickListener(peer -> {
+                    if (getActivity() instanceof MainActivity) {
+                        ((MainActivity) getActivity()).openPeerProfile(
+                                peer.getPeerId(), peer.getDeviceName());
+                    }
+                });
                 discoveryManager.registerCallback(discoveryCallback);
             }
         }
