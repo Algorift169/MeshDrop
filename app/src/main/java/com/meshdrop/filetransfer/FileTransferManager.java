@@ -14,6 +14,9 @@ import com.meshdrop.data.model.FileTransfer;
 import com.meshdrop.data.model.FileTransferStatus;
 import com.meshdrop.database.repository.FileTransferRepository;
 import com.meshdrop.database.repository.FileTransferRepositoryImpl;
+import com.meshdrop.messaging.ChatNotifications;
+import com.meshdrop.messaging.PeerIdentityManager;
+import com.meshdrop.data.model.PeerIdentity;
 
 import java.io.File;
 import java.io.IOException;
@@ -30,6 +33,7 @@ public final class FileTransferManager {
     private final FileTransferRepository repository;
     private final CopyOnWriteArraySet<FileTransferCallback> callbacks = new CopyOnWriteArraySet<>();
     private final Map<String, String> endpointByPeerId;
+    private final PeerIdentityManager peerIdentityManager;
     private final Map<String, FileTransfer> transfersById = new ConcurrentHashMap<>();
     private final Map<Long, String> transferByPayloadId = new ConcurrentHashMap<>();
     private final Map<String, Long> payloadIdByTransferId = new ConcurrentHashMap<>();
@@ -39,10 +43,12 @@ public final class FileTransferManager {
 
     public FileTransferManager(@NonNull Context context,
                                @NonNull ConnectionsClient connectionsClient,
-                               @NonNull Map<String, String> endpointByPeerId) {
+                               @NonNull Map<String, String> endpointByPeerId,
+                               @NonNull PeerIdentityManager peerIdentityManager) {
         appContext = context.getApplicationContext();
         this.connectionsClient = connectionsClient;
         this.endpointByPeerId = endpointByPeerId;
+        this.peerIdentityManager = peerIdentityManager;
         storageManager = new FileStorageManager(appContext);
         repository = FileTransferRepositoryImpl.getInstance(appContext);
     }
@@ -133,6 +139,10 @@ public final class FileTransferManager {
         }
     }
 
+    private Map<String, com.meshdrop.data.model.PeerIdentity> peerIdentitySnapshot() {
+        return java.util.Collections.emptyMap();
+    }
+
     public void acceptIncoming(@NonNull String transferId) {
         FileTransfer transfer = transfersById.get(transferId);
         if (transfer == null) {
@@ -158,6 +168,8 @@ public final class FileTransferManager {
                 if (transfer == null) return;
                 FileTransfer updated = copyStatus(transfer, FileTransferStatus.REJECTED, transfer.transferredBytes);
                 persistAndNotify(updated);
+                ChatNotifications.cancelFileOffer(appContext,
+                        transfer.senderPeerId, transfer.transferId);
                 sendControl(endpointByPeerId.get(transfer.senderPeerId),
                         FileTransferProtocol.ControlType.FILE_REJECT,
                         metadataFor(updated), "Rejected");
@@ -174,6 +186,8 @@ public final class FileTransferManager {
         if (transfer == null) return;
         FileTransfer updated = copyStatus(transfer, FileTransferStatus.CANCELLED, transfer.transferredBytes);
         persistAndNotify(updated);
+        ChatNotifications.cancelFileOffer(appContext,
+                transfer.senderPeerId, transfer.transferId);
         if (payloadIdByTransferId.containsKey(transferId)) {
             Long payloadId = payloadIdByTransferId.get(transferId);
             if (payloadId != null) {
@@ -280,6 +294,12 @@ public final class FileTransferManager {
                                 metadata.timestamp, FileTransferStatus.OFFERED,
                                 false, null, metadata.payloadId);
                         persistAndNotify(incoming);
+                        PeerIdentity sender = peerIdentityManager.getPeerForEndpoint(endpointId);
+                        String senderName = sender == null
+                                ? "Nearby device" : sender.username;
+                        ChatNotifications.showFileOffer(appContext, metadata.senderPeerId,
+                                senderName, metadata.fileName, metadata.fileSize,
+                                metadata.transferId);
                     }
                     @Override
                     public void onError(@NonNull Exception error) {
@@ -297,6 +317,8 @@ public final class FileTransferManager {
                     FileTransferStatus.ACCEPTED, false, Uri.fromFile(staged).toString(),
                     transfer.payloadId);
             persistAndNotify(accepted);
+            ChatNotifications.cancelFileOffer(appContext,
+                    transfer.senderPeerId, transfer.transferId);
             String endpoint = endpointByPeerId.get(transfer.senderPeerId);
             sendControl(endpoint, FileTransferProtocol.ControlType.FILE_ACCEPT,
                     metadataFor(accepted), "Accepted");
@@ -452,6 +474,8 @@ public final class FileTransferManager {
                         if (transfer == null || !transfer.outgoing) return;
                         persistAndNotify(copyStatus(transfer,
                                 FileTransferStatus.COMPLETED, transfer.fileSize));
+                        ChatNotifications.cancelFileOffer(appContext,
+                                transfer.senderPeerId, transfer.transferId);
                     }
                     @Override
                     public void onError(@NonNull Exception error) {
@@ -469,6 +493,8 @@ public final class FileTransferManager {
                         if (transfer == null) return;
                         persistAndNotify(copyStatus(transfer,
                                 FileTransferStatus.FAILED, transfer.transferredBytes));
+                        ChatNotifications.cancelFileOffer(appContext,
+                                transfer.senderPeerId, transfer.transferId);
                         dispatchFailure(metadata.transferId, detail);
                     }
                     @Override
@@ -486,6 +512,8 @@ public final class FileTransferManager {
                         if (transfer == null) return;
                         persistAndNotify(copyStatus(transfer,
                                 FileTransferStatus.CANCELLED, transfer.transferredBytes));
+                        ChatNotifications.cancelFileOffer(appContext,
+                                transfer.senderPeerId, transfer.transferId);
                     }
                     @Override
                     public void onError(@NonNull Exception error) {
@@ -532,6 +560,8 @@ public final class FileTransferManager {
                     transfer.timestamp, FileTransferStatus.COMPLETED, false,
                     Uri.fromFile(destination).toString(), Long.toString(payloadId));
             persistAndNotify(completed);
+            ChatNotifications.cancelFileOffer(appContext,
+                    transfer.senderPeerId, transfer.transferId);
             String endpoint = endpointByPeerId.get(transfer.senderPeerId);
             sendControl(endpoint, FileTransferProtocol.ControlType.FILE_COMPLETED,
                     metadataFor(completed), "Completed");
@@ -543,6 +573,8 @@ public final class FileTransferManager {
 
     private void updateFailed(@NonNull FileTransfer transfer,
                               @NonNull String reason) {
+        ChatNotifications.cancelFileOffer(appContext,
+                transfer.senderPeerId, transfer.transferId);
         persistAndNotify(copyStatus(transfer, FileTransferStatus.FAILED,
                 transfer.transferredBytes));
         dispatchFailure(transfer.transferId, reason);

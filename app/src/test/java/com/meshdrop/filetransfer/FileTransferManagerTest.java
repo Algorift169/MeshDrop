@@ -19,6 +19,7 @@ import com.meshdrop.data.model.FileTransfer;
 import com.meshdrop.data.model.FileTransferStatus;
 import com.meshdrop.database.repository.FileTransferRepository;
 import com.meshdrop.database.repository.FileTransferRepositoryImpl;
+import com.meshdrop.messaging.PeerIdentityManager;
 
 import org.junit.After;
 import org.junit.Before;
@@ -63,7 +64,8 @@ public class FileTransferManagerTest {
                 });
         Map<String, String> endpoints = new HashMap<>();
         endpoints.put("peer-sender", "endpoint-1");
-        manager = new FileTransferManager(context, stubClient, endpoints);
+        manager = new FileTransferManager(context, stubClient, endpoints,
+                new PeerIdentityManager(context));
     }
 
     @After

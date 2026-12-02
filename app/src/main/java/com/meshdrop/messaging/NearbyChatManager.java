@@ -80,7 +80,8 @@ public final class NearbyChatManager {
         peerIdentityManager = new PeerIdentityManager(appContext);
         repository = ChatRepositoryImpl.getInstance(appContext);
         pendingMessageManager = new PendingMessageManager(repository);
-        fileTransferManager = new FileTransferManager(appContext, connectionsClient, endpointsByPeerId);
+        fileTransferManager = new FileTransferManager(appContext, connectionsClient,
+                endpointsByPeerId, peerIdentityManager);
     }
 
     @NonNull

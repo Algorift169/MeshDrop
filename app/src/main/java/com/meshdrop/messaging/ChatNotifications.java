@@ -61,6 +61,47 @@ public final class ChatNotifications {
                 NotificationManagerCompat.from(context).notify(peerUserId, 0, notification.build());
         }
 
+        public static void showFileOffer(@NonNull Context context,
+                                         @NonNull String peerUserId,
+                                         @NonNull String peerUsername,
+                                         @NonNull String fileName,
+                                         long fileSize,
+                                         @NonNull String transferId) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                        return;
+                }
+
+                Intent intent = new Intent(context, ChatActivity.class)
+                        .putExtra(ChatActivity.EXTRA_PEER_USER_ID, peerUserId)
+                        .putExtra(ChatActivity.EXTRA_PEER_USERNAME, peerUsername)
+                        .putExtra("incoming_file_transfer_id", transferId)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pendingIntent = PendingIntent.getActivity(
+                        context, (peerUserId + ":file:" + transferId).hashCode(), intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                String size = android.text.format.Formatter.formatShortFileSize(context, fileSize);
+                NotificationCompat.Builder notification = new NotificationCompat.Builder(context, CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_attachment)
+                        .setContentTitle(context.getString(R.string.file_offer_notification_title))
+                        .setContentText(context.getString(R.string.file_offer_notification_body,
+                                peerUsername, fileName + " (" + size + ")"))
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                        .setPriority(NotificationCompat.PRIORITY_HIGH)
+                        .setAutoCancel(true)
+                        .setContentIntent(pendingIntent);
+                NotificationManagerCompat.from(context).notify(
+                        "file:" + peerUserId + ':' + transferId, 0, notification.build());
+        }
+
+        public static void cancelFileOffer(@NonNull Context context,
+                                           @NonNull String peerUserId,
+                                           @NonNull String transferId) {
+                NotificationManagerCompat.from(context).cancel(
+                        "file:" + peerUserId + ':' + transferId, 0);
+        }
+
         public static void cancel(@NonNull Context context, @NonNull String peerUserId) {
                 NotificationManagerCompat.from(context).cancel(peerUserId, 0);
     }

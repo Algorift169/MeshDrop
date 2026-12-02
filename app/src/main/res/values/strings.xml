@@ -124,6 +124,8 @@
     <string name="file_transfer_rejected">Transfer rejected</string>
     <string name="file_transfer_cancelled">Transfer cancelled</string>
     <string name="file_transfer_offer_title">Incoming file</string>
+    <string name="file_offer_notification_title">Incoming file offer</string>
+    <string name="file_offer_notification_body">%1$s wants to send %2$s</string>
     <string name="file_transfer_no_active_peer">No connected chat peer is available.</string>
     <string name="file_preview_title">Send this file?</string>
     <string name="delete">Delete</string>
