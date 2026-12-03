@@ -13,9 +13,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.EditText;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -92,6 +94,9 @@ public final class SettingsFragment extends Fragment implements SettingsManager.
         addToggle(R.string.setting_auto_advertise, R.string.setting_auto_advertise_summary,
                 SettingsKeys.AUTO_ADVERTISE, AutoAdvertise.DEFAULT_ENABLED);
         addScanInterval();
+
+        addCategory(SettingsCategory.PROXIMITY);
+        addMruCalibrationRow();
 
         addCategory(SettingsCategory.CONNECTIVITY);
         addToggle(R.string.setting_force_bluetooth, R.string.setting_force_bluetooth_summary,
@@ -222,6 +227,95 @@ public final class SettingsFragment extends Fragment implements SettingsManager.
         row.setOnClickListener(button -> showScanIntervalDialog());
         settingsContent.addView(row);
         addDivider();
+    }
+
+    private void addMruCalibrationRow() {
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackgroundResource(android.R.drawable.list_selector_background);
+
+        LinearLayout textContainer = new LinearLayout(requireContext());
+        textContainer.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(requireContext());
+        title.setText(R.string.setting_mru_calibration);
+        title.setTextColor(requireContext().getColor(R.color.primary_text));
+        title.setTextSize(14);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        TextView summary = new TextView(requireContext());
+        summary.setText(getString(R.string.setting_mru_calibration_summary,
+                settingsManager.getMruReferenceRssiAtOneMeter(),
+                settingsManager.getMruPathLossExponent()));
+        summary.setTextColor(requireContext().getColor(R.color.secondary_text));
+        summary.setTextSize(12);
+        LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        summaryParams.topMargin = dp(3);
+        textContainer.addView(title);
+        textContainer.addView(summary, summaryParams);
+        row.addView(textContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(button -> showMruCalibrationDialog());
+        settingsContent.addView(row);
+        addDivider();
+    }
+
+    private void showMruCalibrationDialog() {
+        LinearLayout fields = new LinearLayout(requireContext());
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(20), dp(8), dp(20), 0);
+
+        EditText referenceInput = new EditText(requireContext());
+        referenceInput.setSingleLine(true);
+        referenceInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        referenceInput.setHint(R.string.mru_reference_rssi_hint);
+        referenceInput.setText(Float.toString(settingsManager.getMruReferenceRssiAtOneMeter()));
+        fields.addView(referenceInput);
+
+        EditText exponentInput = new EditText(requireContext());
+        exponentInput.setSingleLine(true);
+        exponentInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        exponentInput.setHint(R.string.mru_path_loss_hint);
+        exponentInput.setText(Float.toString(settingsManager.getMruPathLossExponent()));
+        fields.addView(exponentInput);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.setting_mru_calibration)
+                .setMessage(R.string.setting_mru_calibration_help)
+                .setView(fields)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.save, null)
+                .create();
+        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(button -> {
+                    float reference;
+                    float exponent;
+                    try {
+                        reference = Float.parseFloat(
+                                referenceInput.getText().toString().trim());
+                        exponent = Float.parseFloat(
+                                exponentInput.getText().toString().trim());
+                    } catch (NumberFormatException error) {
+                        referenceInput.setError(getString(R.string.mru_invalid_calibration));
+                        return;
+                    }
+                    if (!Float.isFinite(reference) || reference < -110f || reference > 0f) {
+                        referenceInput.setError(getString(R.string.mru_invalid_calibration));
+                        return;
+                    }
+                    if (!Float.isFinite(exponent) || exponent < 0.5f || exponent > 6f) {
+                        exponentInput.setError(getString(R.string.mru_invalid_calibration));
+                        return;
+                    }
+                    settingsManager.setMruCalibration(reference, exponent);
+                    buildSettings();
+                    dialog.dismiss();
+                }));
+        dialog.show();
     }
 
     private void showScanIntervalDialog() {

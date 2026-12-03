@@ -32,6 +32,14 @@ public final class SettingsRepository {
         }
     }
 
+    public float getFloat(@NonNull String key, float defaultValue) {
+        try {
+            return preferences.getFloat(key, defaultValue);
+        } catch (ClassCastException exception) {
+            return defaultValue;
+        }
+    }
+
     @Nullable
     public String getString(@NonNull String key, @Nullable String defaultValue) {
         try {
@@ -47,6 +55,10 @@ public final class SettingsRepository {
 
     public void putInt(@NonNull String key, int value) {
         preferences.edit().putInt(key, value).apply();
+    }
+
+    public void putFloat(@NonNull String key, float value) {
+        preferences.edit().putFloat(key, value).apply();
     }
 
     public void putString(@NonNull String key, @Nullable String value) {

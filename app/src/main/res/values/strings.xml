@@ -21,6 +21,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_entry_summary">Discovery, privacy, and performance</string>
     <string name="settings_category_discovery">DISCOVERY</string>
+    <string name="settings_category_proximity">PROXIMITY</string>
     <string name="settings_category_connectivity">CONNECTIVITY</string>
     <string name="settings_category_privacy">PRIVACY</string>
     <string name="settings_category_performance">PERFORMANCE</string>
@@ -29,6 +30,12 @@
     <string name="setting_force_scan_summary">Discover nearby peers continuously. Off keeps scanning manual.</string>
     <string name="setting_auto_advertise">Auto Advertise</string>
     <string name="setting_auto_advertise_summary">Allow this device to advertise when visible.</string>
+    <string name="setting_mru_calibration">MRU calibration</string>
+    <string name="setting_mru_calibration_summary">1 m reference: %1$.0f dBm · path-loss exponent: %2$.1f</string>
+    <string name="setting_mru_calibration_help">Measure received signal strength with a peer exactly 1 meter away, then enter that RSSI and the path-loss exponent for this environment.</string>
+    <string name="mru_reference_rssi_hint">RSSI at 1 meter (dBm)</string>
+    <string name="mru_path_loss_hint">Path-loss exponent n</string>
+    <string name="mru_invalid_calibration">Enter a valid calibration value.</string>
     <string name="setting_scan_interval">Scan Interval</string>
     <string name="setting_scan_interval_summary">Choose the discovery duty cycle.</string>
     <string name="setting_force_bluetooth">Force Bluetooth</string>
@@ -149,6 +156,9 @@
     <string name="close">Close</string>
     <string name="network_section">MESH OVERVIEW</string>
     <string name="distance_label">Distance to nearby devices</string>
+    <string name="mru_unavailable">MRU --</string>
+    <string name="mru_relay_unavailable">MRU n/a</string>
+    <string name="mru_value">~%1$.1f MRU</string>
     <string name="no_peers_profile">No nearby devices to show yet.</string>
     <string name="nav_mesh">Mesh</string>
     <string name="nav_chat">Chat</string>

@@ -6,6 +6,7 @@ import com.meshdrop.R;
 
 public enum SettingsCategory {
     DISCOVERY(R.string.settings_category_discovery),
+    PROXIMITY(R.string.settings_category_proximity),
     CONNECTIVITY(R.string.settings_category_connectivity),
     PRIVACY(R.string.settings_category_privacy),
     PERFORMANCE(R.string.settings_category_performance),

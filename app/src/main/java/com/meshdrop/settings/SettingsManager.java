@@ -9,6 +9,9 @@ import com.meshdrop.discovery.NearbyDiscoveryManager;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 public final class SettingsManager {
+    public static final float DEFAULT_MRU_REFERENCE_RSSI = -59f;
+    public static final float DEFAULT_MRU_PATH_LOSS_EXPONENT = 2f;
+
     public interface Listener {
         void onSettingChanged(@NonNull String key);
     }
@@ -73,6 +76,36 @@ public final class SettingsManager {
 
     public boolean arePeerNotificationsEnabled() {
         return PeerNotifications.isEnabled(repository);
+    }
+
+    public float getMruReferenceRssiAtOneMeter() {
+        float value = repository.getFloat(
+                SettingsKeys.MRU_REFERENCE_RSSI, DEFAULT_MRU_REFERENCE_RSSI);
+        return value >= -110f && value <= 0f
+                ? value : DEFAULT_MRU_REFERENCE_RSSI;
+    }
+
+    public float getMruPathLossExponent() {
+        float value = repository.getFloat(
+                SettingsKeys.MRU_PATH_LOSS_EXPONENT, DEFAULT_MRU_PATH_LOSS_EXPONENT);
+        return value >= 0.5f && value <= 6f
+                ? value : DEFAULT_MRU_PATH_LOSS_EXPONENT;
+    }
+
+    public void setMruCalibration(float referenceRssiAtOneMeter, float pathLossExponent) {
+        if (!Float.isFinite(referenceRssiAtOneMeter)
+                || referenceRssiAtOneMeter < -110f || referenceRssiAtOneMeter > 0f) {
+            throw new IllegalArgumentException("One-meter RSSI must be between -110 and 0 dBm");
+        }
+        if (!Float.isFinite(pathLossExponent)
+                || pathLossExponent < 0.5f || pathLossExponent > 6f) {
+            throw new IllegalArgumentException("Path-loss exponent must be between 0.5 and 6");
+        }
+        if (Float.compare(getMruReferenceRssiAtOneMeter(), referenceRssiAtOneMeter) == 0
+                && Float.compare(getMruPathLossExponent(), pathLossExponent) == 0) return;
+        repository.putFloat(SettingsKeys.MRU_REFERENCE_RSSI, referenceRssiAtOneMeter);
+        repository.putFloat(SettingsKeys.MRU_PATH_LOSS_EXPONENT, pathLossExponent);
+        notifyChanged(SettingsKeys.MRU_CALIBRATION);
     }
 
     @NonNull

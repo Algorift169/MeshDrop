@@ -28,4 +28,15 @@ public class DiscoveredDeviceTest {
         device.setAvailable(false);
         assertFalse(device.isAvailable());
     }
+
+    @Test
+    public void mruReadingIsOptionalUntilRssiIsMeasured() {
+        DiscoveredDevice device = new DiscoveredDevice("endpoint-a", "Phone One");
+
+        assertEquals(null, device.getRssiDbm());
+        assertEquals(null, device.getMru());
+        device.setMruReading(-70, 3.16);
+        assertEquals(Integer.valueOf(-70), device.getRssiDbm());
+        assertEquals(Double.valueOf(3.16), device.getMru());
+    }
 }

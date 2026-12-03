@@ -218,6 +218,20 @@ public final class RefreshRadar extends FrameLayout {
         treeText.setText(tree, TextView.BufferType.SPANNABLE);
     }
 
+    @NonNull
+    private String getMruLabel(@NonNull PeerTreeNode peer) {
+        if (peer.getHopCount() != 1 || peer.getEndpointId() == null) {
+            return getContext().getString(R.string.mru_relay_unavailable);
+        }
+        for (DiscoveredDevice device : devices) {
+            if (peer.getEndpointId().equals(device.getEndpointId())
+                    && device.getMru() != null) {
+                return getContext().getString(R.string.mru_value, device.getMru());
+            }
+        }
+        return getContext().getString(R.string.mru_unavailable);
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -283,6 +297,7 @@ public final class RefreshRadar extends FrameLayout {
                 tree.setSpan(new PeerNameSpan(node), nameStart, nameEnd,
                         SpannableStringBuilder.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
+            tree.append("  ").append(getMruLabel(node));
             tree.append('\n');
             appendChildren(tree, children, node.getPeerId(),
                     prefix + (last ? "    " : "│   "), visited);

@@ -53,9 +53,14 @@ public final class NearbyDiscoveryManager {
     private final ConnectionsClient connectionsClient;
     private final String serviceId;
     private final Map<String, DiscoveredDevice> devices;
+    private final Map<String, String> endpointForMruToken = new ConcurrentHashMap<>();
+    private final Map<String, String> mruTokenForEndpoint = new ConcurrentHashMap<>();
+    private final Map<String, MruEstimator> mruEstimators = new ConcurrentHashMap<>();
     private final Map<String, Runnable> staleDeviceRemovals = new ConcurrentHashMap<>();
     private final CopyOnWriteArraySet<DiscoveryCallback> callbacks;
     private final PeerTopology peerTopology;
+    private final MruBeaconManager mruBeaconManager;
+    private final MruBeaconManager.Listener mruBeaconListener = this::onMruRssiSample;
 
     private DiscoveryState state = DiscoveryState.IDLE;
     private boolean advertising;
@@ -75,11 +80,16 @@ public final class NearbyDiscoveryManager {
     private boolean manualScanActive;
     private ScanInterval.Mode scanIntervalMode = ScanInterval.Mode.CONTINUOUS;
     private String activeAdvertisingName;
+    private String mruSessionToken;
+    private float mruReferenceRssi = SettingsManager.DEFAULT_MRU_REFERENCE_RSSI;
+    private float mruPathLossExponent = SettingsManager.DEFAULT_MRU_PATH_LOSS_EXPONENT;
+    private long lastMruRegistryNotification;
 
     public NearbyDiscoveryManager(@NonNull Context context) {
         appContext = context.getApplicationContext();
         mainHandler = new Handler(Looper.getMainLooper());
         connectionsClient = Nearby.getConnectionsClient(appContext);
+        mruBeaconManager = new MruBeaconManager(appContext);
         serviceId = appContext.getPackageName();
         devices = new ConcurrentHashMap<>();
         callbacks = new CopyOnWriteArraySet<>();
@@ -218,14 +228,14 @@ public final class NearbyDiscoveryManager {
         AdvertisingOptions options = new AdvertisingOptions.Builder()
                 .setStrategy(Strategy.P2P_CLUSTER)
                 .build();
-        String requestedName = getAdvertisingName();
+        String requestedName = getTransportAdvertisingName();
 
         try {
             connectionsClient.startAdvertising(
                     requestedName, serviceId, connectionLifecycleCallback, options)
                     .addOnSuccessListener(unused -> {
                         if (generation != sessionGeneration || !sessionRequested || !advertisingAllowed
-                                || !requestedName.equals(getAdvertisingName())) {
+                                || !requestedName.equals(getTransportAdvertisingName())) {
                             connectionsClient.stopAdvertising();
                             advertisingStarting = false;
                             if (sessionRequested && advertisingAllowed) restartAdvertising();
@@ -233,7 +243,7 @@ public final class NearbyDiscoveryManager {
                         }
                         advertisingStarting = false;
                         advertising = true;
-                        activeAdvertisingName = getAdvertisingName();
+                        activeAdvertisingName = requestedName;
                         mainHandler.post(() -> {
                             for (DiscoveryCallback callback : callbacks) {
                                 callback.onAdvertisingStatusChanged(true);
@@ -300,7 +310,9 @@ public final class NearbyDiscoveryManager {
     public void applySettings(@NonNull SettingsRepository repository) {
         settingsRepository = repository;
         peerTopology.setLocalName(getAdvertisingName());
-        String desiredName = getAdvertisingName();
+        updateMruCalibration(
+            SettingsManager.getInstance(appContext).getMruReferenceRssiAtOneMeter(),
+            SettingsManager.getInstance(appContext).getMruPathLossExponent());
         boolean shouldAdvertise = AutoAdvertise.isEnabled(repository)
                 && DeviceVisibility.isEnabled(repository);
         advertisingAllowed = shouldAdvertise;
@@ -310,6 +322,8 @@ public final class NearbyDiscoveryManager {
                 : ScanInterval.getMode(repository);
 
         if (!sessionRequested) return;
+    ensureMruBeacon();
+    String desiredName = getTransportAdvertisingName();
         if (advertisingAllowed) {
             if (advertising && !desiredName.equals(activeAdvertisingName)) {
                 restartAdvertising();
@@ -337,7 +351,7 @@ public final class NearbyDiscoveryManager {
     public void onLocalProfileChanged() {
         peerTopology.setLocalName(getAdvertisingName());
         if (sessionRequested && advertisingAllowed
-                && !getAdvertisingName().equals(activeAdvertisingName)) {
+                && !getTransportAdvertisingName().equals(activeAdvertisingName)) {
             restartAdvertising();
         }
         notifyPeerTopologyChanged();
@@ -350,6 +364,7 @@ public final class NearbyDiscoveryManager {
         }
         boolean manual = !ForceScan.isEnabled(settingsRepository);
         manualScanActive = manual;
+        ensureMruBeacon();
         sessionGeneration++;
         int generation = sessionGeneration;
         cancelRetry();
@@ -379,6 +394,11 @@ public final class NearbyDiscoveryManager {
 
     public void stop() {
         sessionRequested = false;
+        mruBeaconManager.stop();
+        mruSessionToken = null;
+        endpointForMruToken.clear();
+        mruTokenForEndpoint.clear();
+        mruEstimators.clear();
         sessionGeneration++;
         cancelRetry();
         cancelScanCycle();
@@ -453,7 +473,11 @@ public final class NearbyDiscoveryManager {
                                                @NonNull List<PeerTreeNode> peers) {
         DiscoveredDevice existing = devices.get(endpointId);
         if (existing != null && !existing.getDeviceName().equals(peerName)) {
-            devices.put(endpointId, new DiscoveredDevice(endpointId, peerName));
+            DiscoveredDevice renamed = new DiscoveredDevice(endpointId, peerName);
+            if (existing.getRssiDbm() != null && existing.getMru() != null) {
+                renamed.setMruReading(existing.getRssiDbm(), existing.getMru());
+            }
+            devices.put(endpointId, renamed);
             notifyDeviceRegistryChanged();
         }
         boolean changed = peerTopology.updateFromNeighborTree(
@@ -473,6 +497,7 @@ public final class NearbyDiscoveryManager {
     }
 
     private void updateDiscoveryState() {
+        ensureMruBeacon();
         if (discovering) {
             boolean newlyDiscovering = state != DiscoveryState.DISCOVERING;
             cancelRetry();
@@ -521,6 +546,7 @@ public final class NearbyDiscoveryManager {
         }
         discovering = false;
         discoveryStarting = false;
+        ensureMruBeacon();
         if (advertising) {
             setState(DiscoveryState.ADVERTISING);
         } else if (state == DiscoveryState.DISCOVERING || state == DiscoveryState.STARTING) {
@@ -580,6 +606,7 @@ public final class NearbyDiscoveryManager {
         Runnable removal = () -> {
             staleDeviceRemovals.remove(endpointId);
             if (devices.remove(endpointId) != null) {
+                removeMruState(endpointId);
                 notifyDeviceRegistryChanged();
                 notifyPeerLost(endpointId);
             }
@@ -651,16 +678,37 @@ public final class NearbyDiscoveryManager {
                 @Override
                 public void onEndpointFound(@NonNull String endpointId,
                                            @NonNull DiscoveredEndpointInfo endpointInfo) {
-                    String name = endpointInfo.getEndpointName().trim();
+                    String endpointName = endpointInfo.getEndpointName().trim();
+                    String token = MruBeaconManager.getSessionToken(endpointName);
+                    String name = MruBeaconManager.getDisplayName(endpointName);
                     if (name.isEmpty()) name = "MeshDrop Device";
-                    DiscoveredDevice device = new DiscoveredDevice(endpointId, name);
+                    if (token != null) {
+                        String previousEndpoint = endpointForMruToken.put(token, endpointId);
+                        if (previousEndpoint != null && !previousEndpoint.equals(endpointId)) {
+                            mruTokenForEndpoint.remove(previousEndpoint, token);
+                        }
+                        String previousToken = mruTokenForEndpoint.put(endpointId, token);
+                        if (previousToken != null && !previousToken.equals(token)) {
+                            endpointForMruToken.remove(previousToken, endpointId);
+                        }
+                    }
                     Runnable pendingRemoval = staleDeviceRemovals.remove(endpointId);
                     if (pendingRemoval != null) mainHandler.removeCallbacks(pendingRemoval);
-                    DiscoveredDevice previous = devices.put(endpointId, device);
+                    DiscoveredDevice previous = devices.get(endpointId);
+                    DiscoveredDevice device = previous;
+                    if (previous == null || !previous.getDeviceName().equals(name)) {
+                        device = new DiscoveredDevice(endpointId, name);
+                        if (previous != null && previous.getRssiDbm() != null
+                                && previous.getMru() != null) {
+                            device.setMruReading(previous.getRssiDbm(), previous.getMru());
+                        }
+                        devices.put(endpointId, device);
+                    }
                     if (previous == null) {
+                        DiscoveredDevice discovered = device;
                         mainHandler.post(() -> {
                             for (DiscoveryCallback callback : callbacks) {
-                                callback.onDeviceDiscovered(device);
+                                callback.onDeviceDiscovered(discovered);
                                 callback.onDeviceRegistryChanged(getDiscoveredDevices());
                             }
                         });
@@ -677,6 +725,7 @@ public final class NearbyDiscoveryManager {
                         return;
                     }
                     if (devices.remove(endpointId) != null) {
+                        removeMruState(endpointId);
                         Runnable pendingRemoval = staleDeviceRemovals.remove(endpointId);
                         if (pendingRemoval != null) mainHandler.removeCallbacks(pendingRemoval);
                         mainHandler.post(() -> {
@@ -723,11 +772,71 @@ public final class NearbyDiscoveryManager {
 
     private void clearDevices() {
         devices.clear();
+        endpointForMruToken.clear();
+        mruTokenForEndpoint.clear();
+        mruEstimators.clear();
         mainHandler.post(() -> {
             for (DiscoveryCallback callback : callbacks) {
                 callback.onDeviceRegistryChanged(Collections.emptyList());
             }
         });
+    }
+
+    private void ensureMruBeacon() {
+        if (mruSessionToken == null) {
+            mruSessionToken = MruBeaconManager.createSessionToken();
+        }
+        mruBeaconManager.start(mruSessionToken, discovering || manualScanActive,
+            advertisingAllowed, mruBeaconListener);
+    }
+
+    @NonNull
+    private String getTransportAdvertisingName() {
+        if (mruSessionToken == null) {
+            mruSessionToken = MruBeaconManager.createSessionToken();
+        }
+        return MruBeaconManager.createNearbyEndpointName(getAdvertisingName(), mruSessionToken);
+    }
+
+    private void onMruRssiSample(@NonNull String token, int rssi) {
+        String endpointId = endpointForMruToken.get(token);
+        if (endpointId == null) return;
+        DiscoveredDevice device = devices.get(endpointId);
+        if (device == null) return;
+
+        MruEstimator estimator = mruEstimators.computeIfAbsent(endpointId,
+                unused -> new MruEstimator(mruReferenceRssi, mruPathLossExponent, 0.35));
+        estimator.addRssiSample(rssi);
+        device.setMruReading(rssi, estimator.getMru());
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastMruRegistryNotification >= 300) {
+            lastMruRegistryNotification = now;
+            notifyDeviceRegistryChanged();
+        }
+    }
+
+    private void updateMruCalibration(float referenceRssi, float pathLossExponent) {
+        if (Float.compare(mruReferenceRssi, referenceRssi) == 0
+                && Float.compare(mruPathLossExponent, pathLossExponent) == 0) return;
+        mruReferenceRssi = referenceRssi;
+        mruPathLossExponent = pathLossExponent;
+        mruEstimators.clear();
+        for (DiscoveredDevice device : devices.values()) {
+            Integer rssi = device.getRssiDbm();
+            if (rssi == null) continue;
+            MruEstimator estimator = new MruEstimator(
+                    mruReferenceRssi, mruPathLossExponent, 0.35);
+            estimator.addRssiSample(rssi);
+            mruEstimators.put(device.getEndpointId(), estimator);
+            device.setMruReading(rssi, estimator.getMru());
+        }
+        notifyDeviceRegistryChanged();
+    }
+
+    private void removeMruState(@NonNull String endpointId) {
+        String token = mruTokenForEndpoint.remove(endpointId);
+        if (token != null) endpointForMruToken.remove(token, endpointId);
+        mruEstimators.remove(endpointId);
     }
 
     public void reportError(@NonNull DiscoveryError.Reason reason,

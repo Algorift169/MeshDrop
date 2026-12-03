@@ -1,6 +1,7 @@
 package com.meshdrop.data.model;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 public final class DiscoveredDevice {
     public enum ConnectionStatus {
@@ -12,6 +13,8 @@ public final class DiscoveredDevice {
     private final long discoveryTimestamp;
     private final ConnectionStatus connectionStatus;
     private boolean available;
+    @Nullable private Integer rssiDbm;
+    @Nullable private Double mru;
 
     public DiscoveredDevice(@NonNull String endpointId, @NonNull String deviceName) {
         this(endpointId, deviceName, System.currentTimeMillis(), ConnectionStatus.NOT_CONNECTED, true);
@@ -55,6 +58,24 @@ public final class DiscoveredDevice {
 
     public void setAvailable(boolean available) {
         this.available = available;
+    }
+
+    @Nullable
+    public Integer getRssiDbm() {
+        return rssiDbm;
+    }
+
+    @Nullable
+    public Double getMru() {
+        return mru;
+    }
+
+    public void setMruReading(int rssiDbm, double mru) {
+        if (!Double.isFinite(mru) || mru <= 0) {
+            throw new IllegalArgumentException("MRU must be finite and positive");
+        }
+        this.rssiDbm = rssiDbm;
+        this.mru = mru;
     }
 
     @Override
